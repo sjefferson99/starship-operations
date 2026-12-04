@@ -135,9 +135,30 @@ class StarshipGame {
         this.timeline       = new Timeline(this);
         this.notifications  = new Notifications(this);
         this._bindEvents();
+        this._initTitleCard();
         this._loadShipDatabases();
         this.setBackground('space');
         this.updateDisplay();
+    }
+
+    // The title card covers the main menu on first load until a click or key
+    // press — the gesture browsers require before any sound, so the menu opens
+    // with its music (sound.js unlocks audio on that same gesture). Playwright
+    // specs set starshipOps.titleCardOff so it never covers what they click.
+    _initTitleCard() {
+        const card = document.getElementById('title-card');
+        if (!card) return;
+        if (localStorage.getItem('starshipOps.titleCardOff') === '1') { card.remove(); return; }
+        const dismiss = e => {
+            if (e.type === 'keydown') e.preventDefault();
+            document.removeEventListener('keydown', dismiss, true);
+            card.removeEventListener('click', dismiss);
+            card.classList.add('title-card-leaving');
+            setTimeout(() => card.remove(), 900);
+        };
+        card.addEventListener('click', dismiss);
+        document.addEventListener('keydown', dismiss, true);
+        card.focus();
     }
 
     // ── Background theme ────────────────────────────────────────────────────

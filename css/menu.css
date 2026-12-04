@@ -22,6 +22,38 @@
 }
 .launch-menu { display: flex; flex-direction: column; gap: 16px; }
 
+/* ── Title card (first load only — the click that lets sound start) ── */
+.title-card {
+    position: fixed;
+    inset: 0;
+    z-index: 900;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 28px;
+    background: radial-gradient(ellipse at center, rgba(10, 18, 48, 0.9) 0%, rgba(2, 4, 14, 0.97) 70%);
+    cursor: pointer;
+    transition: opacity 0.8s ease;
+}
+.title-card.title-card-leaving { opacity: 0; pointer-events: none; }
+.title-card h1 {
+    font-size: 3rem;
+    letter-spacing: 8px;
+    color: #4fc3f7;
+    text-shadow: 0 0 18px rgba(79, 195, 247, 0.6);
+    text-align: center;
+}
+.title-card-prompt {
+    font-size: 0.95rem;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: #90caf9;
+    animation: title-card-pulse 2.4s ease-in-out infinite;
+}
+@keyframes title-card-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .title-card-prompt { animation: none; } }
+
 /* ── Intro / backstory modal ── */
 .intro-overlay {
     position: fixed;

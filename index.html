@@ -8,6 +8,13 @@
     <link rel="stylesheet" href="styles.css">
 </head>
 <body data-bg="space">
+    <!-- Title card: browsers allow no sound until the player clicks or presses a key,
+         so the first load asks for one, and the main menu then opens with its music. -->
+    <div id="title-card" class="title-card" role="button" tabindex="0" aria-label="Click or press any key to begin">
+        <h1>STARSHIP OPERATIONS</h1>
+        <p class="title-card-prompt">Click or press any key to begin</p>
+    </div>
+
     <div id="launch-screen" class="launch-screen">
         <h1>STARSHIP OPERATIONS</h1>
         <div class="launch-menu">
@@ -994,6 +1001,7 @@
                 <span class="sound-footer-note">40% is the standard level for each. Saved in this browser.</span>
                 <button id="sound-reset-btn" class="repair-queue-btn">Reset to Defaults</button>
             </div>
+            <div id="sound-music-credits" class="sound-credits"></div>
         </div>
     </div>
 
@@ -1027,7 +1035,9 @@
     <script src="notifications.js"></script>
     <script src="anchor.js"></script>
     <script src="main.js"></script>
-    <!-- After main.js on purpose: sound.js observes the game main.js creates (see its header comment). -->
+    <!-- After main.js on purpose: sound.js observes the game main.js creates (see its header comment).
+         music.js only defines MusicPlayer, which sound.js creates. -->
+    <script src="music.js"></script>
     <script src="sound.js"></script>
 </body>
 </html>
