@@ -31,6 +31,8 @@ const test = base.test.extend({
             localStorage.setItem('starshipOps.tipsOff', '1');
             // Story pages (e.g. first landing at the port) would cover the dashboard too.
             localStorage.setItem('starshipOps.storiesOff', '1');
+            // ...and skip the click-to-begin title card (main.js _initTitleCard).
+            localStorage.setItem('starshipOps.titleCardOff', '1');
         });
 
         await use(page);

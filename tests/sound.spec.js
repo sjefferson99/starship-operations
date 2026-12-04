@@ -150,11 +150,11 @@ test.describe('sound effects', () => {
         await freeze(page);
         await page.click('#sound-toggle');
 
-        // Overall volume plus the four channels, all starting at their defaults.
-        await expect(page.locator('.sound-row')).toHaveCount(5);
-        await expect(page.locator('.sound-row-name')).toHaveText(['Overall volume', 'Buttons', 'Effects', 'Alerts', 'Systems hum']);
+        // Overall volume plus the five channels, all starting at their defaults.
+        await expect(page.locator('.sound-row')).toHaveCount(6);
+        await expect(page.locator('.sound-row-name')).toHaveText(['Overall volume', 'Buttons', 'Effects', 'Alerts', 'Systems hum', 'Music']);
         await expect(page.locator('#sound-value-master')).toHaveText('50%');
-        for (const key of ['ui', 'effect', 'alert', 'hum']) await expect(page.locator(`#sound-value-${key}`)).toHaveText('40%');
+        for (const key of ['ui', 'effect', 'alert', 'hum', 'music']) await expect(page.locator(`#sound-value-${key}`)).toHaveText('40%');
 
         const gains = () => page.evaluate(() => ({
             ui: window.sound.channelGain('ui'), effect: window.sound.channelGain('effect'),
@@ -188,7 +188,7 @@ test.describe('sound effects', () => {
 
         // Reset puts everything back.
         await page.evaluate(() => window.sound.resetSettings());
-        expect(await page.evaluate(() => window.sound.settings)).toEqual({ enabled: true, master: 0.5, ui: 0.4, effect: 0.4, alert: 0.4, hum: 0.4 });
+        expect(await page.evaluate(() => window.sound.settings)).toEqual({ enabled: true, master: 0.5, ui: 0.4, effect: 0.4, alert: 0.4, hum: 0.4, music: 0.4 });
     });
 
     test('an older on/off-only preference is still honoured', async ({ page }) => {
@@ -206,7 +206,7 @@ test.describe('sound effects', () => {
             }
         });
         await page.goto('/');
-        expect(await page.evaluate(() => window.sound.settings)).toEqual({ enabled: false, master: 0.5, ui: 0.4, effect: 0.4, alert: 0.4, hum: 0.4 });
+        expect(await page.evaluate(() => window.sound.settings)).toEqual({ enabled: false, master: 0.5, ui: 0.4, effect: 0.4, alert: 0.4, hum: 0.4, music: 0.4 });
     });
 
     test('the default mix is the tuned one', async ({ page }) => {

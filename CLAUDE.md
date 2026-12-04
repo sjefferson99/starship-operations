@@ -15,7 +15,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 This is a vanilla-JS browser dashboard game with **zero build tooling**: no bundler, no
 framework, no `import`/`export`. Every client file is a plain global `class` loaded via a
 classic `<script>` tag in `index.html`, in this order: `rng.js` → `game_state.js` → `system_update.js` →
-`repair_manager.js` → `fabrication.js` → `logistics.js` → `crew_manager.js` → `comms_nav.js` → `tour.js` → `timeline.js` → `notifications.js` → `anchor.js` → `main.js` → `sound.js`. That order is load-bearing —
+`repair_manager.js` → `fabrication.js` → `logistics.js` → `crew_manager.js` → `comms_nav.js` → `tour.js` → `timeline.js` → `notifications.js` → `anchor.js` → `main.js` → `music.js` → `sound.js`. That order is load-bearing —
 later classes reference earlier ones by bare global name (e.g. `new SystemUpdate(this)` inside
 `StarshipGame`'s constructor).
 
@@ -288,14 +288,24 @@ trade goes by drone (`tests/logistics.spec.js` covers that).
 loads *after* `main.js`, creates itself (`window.sound`) once `window.game` exists, and nothing in the
 game calls it. UI sounds come from a single delegated document click listener; everything else (hum
 level, alert chimes, repairs landing, vents, purchases, dumps) comes from diffing a small state
-snapshot every 400 ms in `_poll()`. All audio is synthesised with the Web Audio API — there are no
-audio files — and the `AudioContext` is only created on the first user gesture. To add a sound, add
+snapshot every 400 ms in `_poll()`. Every effect is synthesised with the Web Audio API — no audio
+files — and the `AudioContext` is only created on the first user gesture. To add a sound, add
 a recipe to `_recipes()` and a trigger in `_onClick()` or `_poll()`; don't add calls into it from
-game code. Loudness is mixed per channel — buttons, effects, alerts, systems hum, plus a master —
+game code. Loudness is mixed per channel — buttons, effects, alerts, systems hum, music, plus a master —
 set by the player in the Sounds panel (`#sound-screen`, which `sound.js` also owns) and stored in
 `localStorage`; a recipe's own `gain` is only its level relative to others in the same channel, and
 `BASE` sets what each channel's default slider position means. The intended tone is calm (soft chimes, never alarms). `sound.log` records which sounds
 were requested, which is what `tests/sound.spec.js` asserts on.
+
+**Music (`music.js`, `MusicPlayer`) is the one part of the sound with files** (`audio/music/`, credited
+in `CREDITS.md` and `MusicPlayer.CREDITS` — keep both in step when a track changes). `SoundManager`
+creates it and calls `update()` from every poll, so it is an observer too. `moodFor()` maps the game to
+`menu` (no game, or paused), `flight`, `port` or `yard`; `TRACKS` lists each mood's tracks, which
+crossfade when the mood changes and, where there are several, every `ROTATE_MS` (coming back from the
+menu resumes the same track). `tensionFor()` fades in a synthesised drone, and ducks the track, as the
+worst living crew member's health falls from 80% to 20%. Tracks stream through `<audio>` elements into
+Web Audio rather than being decoded whole (a decoded track is ~80 MB), which is why `server.js`
+answers `Range` requests. Music is a preference, not game state: nothing about it is saved or rewound. Browsers allow no sound before a click or key press, so a first load shows a click-to-begin **title card** (`main.js _initTitleCard`) over the main menu; the test fixture sets `starshipOps.titleCardOff` to skip it.
 
 **Notifications (`notifications.js`, `Notifications`)** are the list behind the header's Notifications
 pill (count, delete one, Clear all). `check()` runs at the end of every `updateDisplay()` and diffs a small
