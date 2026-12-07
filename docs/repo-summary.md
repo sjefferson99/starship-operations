@@ -1,195 +1,160 @@
-# Repository Summary
+# Repository Summary — starship-operations
 
 ### 1. Repository Overview
-- Purpose: browser dashboard game. Keep a worn-out salvage ship and its crew alive, repair and trade salvage, and get the ship flying from a salvage yard to a spaceport.
-- Architectural style: client-heavy monolith. The browser holds all game logic in global classes with no bundler. A minimal Node HTTP server provides static files plus a JSON save/checkpoint API over SQLite.
-- Runtime environment: Node.js (`server.js`, `db.js`, built-in `node:sqlite`, no runtime npm deps). Browser plain JavaScript (classic `<script>` tags, shared global scope).
+
+- Purpose: a browser dashboard game — keep a worn-out salvage ship and its crew alive (life support, power, water, food, repairs, trade, drones, a short hop to port).
+- Architecture: client–server monolith. Vanilla-JS static client (global classes, no build, no modules) plus a small Node HTTP server for static files and a SQLite-backed save API.
+- Runtime: browser (client); Node.js with built-in `node:sqlite` (server). Tests: Playwright.
 
 ---
 
 ### 2. Core Components
-- **Game orchestrator**: `StarshipGame` owns live state, the 1 s tick loop, all DOM rendering and event wiring, plus overlay screens and save/load flows. Key files: `main.js`
-- **Physics tick**: `SystemUpdate` runs the per-tick simulation:
-  - power budget, O2, CO2, transceiver;
-  - food (meals), water and the black-water loop;
-  - power/fuel and dock charging.
-  - It then calls the other domains' `update(dt)`.
-  - Key files: `system_update.js`
-- **Repairs and work queue**: `RepairManager` handles module wear, staged repairs, the repair→output curve, crew-shift gating, and a work queue shared with fabrication and strip jobs. Key files: `repair_manager.js`
-- **Crew**: `CrewManager` keeps the live roster merged from a template, and the health model (atmosphere, overwork, starvation, sewage exposure, infection) behind work effectiveness. Key files: `crew_manager.js`
-- **Fabrication and cargo**: `Fabrication` handles supplies, storage/machine boxes, food rations, composting, fabrication recipes, and module resale with market flooding. Key files: `fabrication.js`
-- **Logistics**: `Logistics` covers:
-  - yard/port berth and flight;
-  - transfer drones, two-way run plans, drone docks and charging;
-  - the port hold, stripping wrecked drives, and the room-aboard checks.
-  - Key files: `logistics.js`
-- **Comms & Nav**: `CommsNav` generates the seeded sector, decides transceiver visibility, holds the market and purchase rules, and restocks drone-sized salvage. Key files: `comms_nav.js`
-- **Persistence (client)**: `GameState` snapshots and restores the whole game, calls the REST API for saves and checkpoints, and does file export/import. Key files: `game_state.js`
-- **Persistence (server)**: `db.js` has the schema-versioned SQLite migrations, named save slots, and a checkpoint tree with pruning and restore. Key files: `db.js`, `server.js`
-- **Rewind UI**: `Timeline` takes hourly/start/save checkpoints and draws a rolled-up tree to go back to. Key files: `timeline.js`, `docs/rewind-readiness.md`
-- **Seeded RNG**: `GameRng` (mulberry32) has saveable state; every gameplay roll goes through it. Key files: `rng.js`
-- **Guidance**: `Tour` runs the first-run guided tour plus priority-ordered contextual tips on one spotlight card. Key files: `tour.js`
-- **Observers**: `Notifications` (an event list from state diffs) and `SoundManager` (Web Audio synthesis from state diffs and UI clicks). Key files: `notifications.js`, `sound.js`
-- **Callout positioning**: `Anchor` keeps floating messages fixed beside their target element. Key files: `anchor.js`
-- **UI shell**: a single HTML page (dashboard card skeletons plus overlay screens) and CSS split into four imported sheets. Key files: `index.html`, `styles.css`, `css/*.css`
-- **E2E tests**: Playwright specs driving the real page through the exposed `window.game`, plus direct `db.js` unit specs. Key files: `tests/`, `playwright.config.js`
+
+- **StarshipGame (UI + game loop)** — owns all live state, the 1 s tick, DOM rendering, overlays, menus, story pages, title card. Files: `main.js`, `index.html`, `css/*.css`, `styles.css`.
+- **SystemUpdate (physics)** — per-tick simulation: power budget, O2, CO2, transceiver, food, water, power/fuel, then the other domains in order. File: `system_update.js`.
+- **RepairManager** — module wear, staged repairs, efficiency curve, crew-limited work queue (repairs, fabrication, strip/break-down jobs). File: `repair_manager.js`.
+- **CrewManager** — live roster (template + per-save state), health from environment/fatigue/hunger/sewage, availability and work multipliers. File: `crew_manager.js`.
+- **Fabrication** — cargo boxes (parts, food, compost, machine boxes), supplies, food rations, recipes, module storage/sale/swap/break-down. File: `fabrication.js`.
+- **Logistics** — berth (yard/port), flight, transfer drones and their plans, port hold, docks, drive stripping, trade mode. File: `logistics.js`.
+- **CommsNav** — seeded sector generation, transceiver visibility, market listings, restock, purchase rules. File: `comms_nav.js`.
+- **GameState** — snapshot/restore of the whole game; REST client for saves/checkpoints; file export/import. File: `game_state.js`.
+- **Timeline** — rewind checkpoints (taking them, drawing the tree, going back). File: `timeline.js`.
+- **Notifications** — event list from state diffs; "1× on notification". File: `notifications.js`.
+- **Tour** — guided tutorial and contextual tips on one spotlight card. File: `tour.js`.
+- **SoundManager / MusicPlayer** — synthesised effects and hum; background music per mood with a synthesised tension layer; Sounds panel. Files: `sound.js`, `music.js`, `audio/music/*`.
+- **Anchor** — positions floating callouts next to their target each frame. File: `anchor.js`.
+- **GameRng** — seeded, saveable PRNG (mulberry32) for every gameplay roll. File: `rng.js`.
+- **Server + DB** — static files (with Range support), save/checkpoint REST API, schema-versioned SQLite. Files: `server.js`, `db.js`.
 
 ---
 
 ### 3. File Index
+
 **API / backend**
-- `server.js` — Node `http` server: static files (path-traversal guarded) and the `/api/saves…` JSON routes; `PORT`, `GAME_DB_PATH` env.
+- `server.js` — Node `http` server: static files (MIME map, single-range `Range` → 206/416), `/api/saves*` routes, path-traversal guard.
+- `db.js` — SQLite via `node:sqlite`: ordered `MIGRATIONS` (22 steps), save CRUD, combined world+ship save in one transaction, checkpoint tree with pruning and restore.
 
-**Frontend / UI**
-- `index.html` — single page: launch, seed and intro screens; dashboard card groups; overlays (work queue, timeline, load, crew, comms & nav, ship capacity, drone run plan, cargo, sounds, pause). Loads the scripts in a fixed order.
-- `main.js` — `Overlay` helper and `StarshipGame`: tick loop, `updateDisplay()` full re-render, card layout, all click handlers, the market/cargo/plan-run screens, saves, autosave; exposes `window.game`.
-- `anchor.js` — `Anchor.attach/detach`: re-measures fixed-position callouts against their target every animation frame.
-- `tour.js` — `Tour`: guided tour steps (`_buildSteps`) and contextual tips (`_buildTips`); seen-state in `localStorage`.
-- `timeline.js` — `Timeline`: checkpoint timing, the rewind screen's SVG tree with month/week/day roll-up, and going back.
-- `notifications.js` — `Notifications`: header pill and list; diffs state each redraw; direct `add()` for events with no state to diff.
-- `sound.js` — `SoundManager`: synthesised UI/effect/alert/hum sounds, per-channel volume in `localStorage`; observer only, loaded after `main.js`.
-- `styles.css` — entry stylesheet, `@import`s the four sheets below.
-- `css/base.css` — reset and body layout.
-- `css/backgrounds.css` — `body[data-bg]` themes: `space`, `city` (salvage yard), `port`, `flight` (animated); inline SVG layers.
-- `css/menu.css` — launch screen, intro modal, pause overlay.
-- `css/dashboard.css` — dashboard, fixed-height cards and groups, overlays, work queue columns, plan-run, market and cargo styles.
-- `assets/ships/vagrant-mk1.svg` — ship illustration (intro, header thumbnail, capacity screen).
+**frontend / UI**
+- `index.html` — all screens and overlays as static markup (title card, launch, seed, intro, dashboard, pause, load, crew, comms, cargo, drone run, timeline, sound, tour); script tags in load order.
+- `main.js` — `Overlay` helper and `StarshipGame`: state, tick loop, lifecycle (new/load/quit), rendering of every card/screen, title card, story pages; sets `window.game`.
+- `tour.js` — `Tour`: tutorial steps and contextual tips; holds the clock while shown.
+- `timeline.js` — `Timeline`: hourly/start/save checkpoints, SVG tree with month/week/day roll-ups, "go back".
+- `notifications.js` — `Notifications`: list behind the header pill, diffing snapshots, grouping, slow-on-news.
+- `sound.js` — `SoundManager`: Web Audio effects, hum, channel mixer and Sounds panel; owns `MusicPlayer`; sets `window.sound`.
+- `music.js` — `MusicPlayer`: mood → tracks (menu/yard/port/flight), crossfades and rotation, retry of refused `play()`, tension drone from crew health.
+- `anchor.js` — `Anchor`: attach/detach floating callouts to targets.
+- `styles.css` — entry stylesheet; `@import`s the four `css/` files.
+- `css/base.css` — reset and base element styles.
+- `css/backgrounds.css` — background themes switched by `body[data-bg]` (`space`/`city`/`port`/`flight`).
+- `css/menu.css` — title card, launch screen, intro/seed modals, pause overlay.
+- `css/dashboard.css` — dashboard cards and groups, overlays/screens, Sounds panel, credits.
+- `assets/favicon.svg` — favicon.
+- `assets/ships/vagrant-mk1.svg` — ship class illustration (referenced from `ship_classes.json`).
 
-**Data / database**
-- `db.js` — SQLite schema (`MIGRATIONS` array, `meta.schema_version`), save CRUD, per-ship and per-save table writers/readers, the checkpoint tree.
-- `data/module_specs.json` — per-module, per-tier specs (power, output, mass/volume, `repairStages`), drives, `transferDrone`, `droneDock`.
-- `data/ship_classes.json` — ship class blueprint (`version`, `classes`).
-- `data/crew_manifest.json` — crew template (`id`, `classes`, `shifts`).
-- `data/story_messages.json` — intro narrative keyed `new-game`.
-- `data/ship_instances.json` — legacy flat ship state; not fetched or read by any code.
-- `savegame/.gitkeep` — keeps the save directory; `savegame/game.db` (gitignored) is the live database.
+**data / database**
+- `data/module_specs.json` — per-module, per-tier specs (power, output, mass, volume, wear, `repairStages`) for life support, generator, transceiver, water maker, drives, drone, dock.
+- `data/crew_manifest.json` — read-only crew template (`id`, `name`, `classes`, `shifts`); currently one member.
+- `data/ship_classes.json` — ship class reference (`vagrant-mk1`: name, maker, type, image, description).
+- `data/story_messages.json` — story pages keyed `new-game`, `port-arrival`.
+- `data/ship_instances.json` — legacy flat ship file; not referenced by any source file (dead).
+- `savegame/.gitkeep` — keeps the save directory; `savegame/game.db` is git-ignored.
 
-**Infrastructure / config**
-- `package.json` — `start` (`node --no-warnings server.js`) and `test` (`playwright test`) scripts; only dev dep `@playwright/test`.
-- `package-lock.json` — npm lockfile.
-- `playwright.config.js` — `testDir: ./tests`; starts `server.js` with `PORT` from `TEST_PORT` (default 3001) and `GAME_DB_PATH=test-results/test-game.db`; `reuseExistingServer: !process.env.CI`.
-- `.gitignore` — ignores `node_modules/`, `test-results/`, Playwright reports and cache, `savegame/game.db`.
+**infrastructure / config**
+- `package.json` — `start` (`node --no-warnings server.js`), `test` (`playwright test`); devDependency `@playwright/test`.
+- `package-lock.json` — lockfile.
+- `playwright.config.js` — starts `server.js` on `TEST_PORT`/3001 with `GAME_DB_PATH` in `test-results/`; `reuseExistingServer` unless CI; not fully parallel.
+- `node-env.sh` — puts a repo-local Node (`.node/bin`, git-ignored) first on `PATH`.
+- `.gitignore` — node_modules, test output, `savegame/game.db`, `.node/`.
 
-**Core logic / domain**
-- `system_update.js` — `SystemUpdate`: physics and the order of the per-tick update; game-over check.
-- `repair_manager.js` — `RepairManager`: decay, `efficiencyFor`, staged repair tasks, `processQueue`; unit keys for fitted modules, `box:<id>` and `drone:<id>`.
-- `crew_manager.js` — `CrewManager`: roster merge, health impacts, availability, effectiveness, death.
-- `fabrication.js` — `Fabrication`: items, boxes, food storage and eating, compost, recipes and fabrication jobs, machine-box modules, swap, resale value and flooding.
-- `logistics.js` — `Logistics`: berth/flight, drones (buy, berth, launch, legs, charge, wear), `plan`/`planOut`, port hold orders and delivery, strip jobs, dock charging demand, capacity rows.
-- `comms_nav.js` — `CommsNav`: seeded sector generation, range/visibility, market generation and restock, purchase rules, fitting modules.
+**core logic / domain**
+- `system_update.js` — `SystemUpdate`: physics per tick (see §6), meals, water/black-water loop, statuses, game-over check.
+- `repair_manager.js` — `RepairManager`: unit keys (fitted, `box:<id>`, `drone:<id>`), stages, decay, shifts, queue processing.
+- `crew_manager.js` — `CrewManager`: roster merge, health drivers, fatigue, infection chance, status bands.
+- `fabrication.js` — `Fabrication`: boxes and supplies, food, compost, recipes, module storage/sale/swap/break-down, capacity items.
+- `logistics.js` — `Logistics`: berth/flight, drones (plans in/out, launch, delivery, charge), port hold, fuel, docks, stripping.
+- `comms_nav.js` — `CommsNav`: sector generation, range/visibility, market, restock, purchase.
+- `game_state.js` — `GameState`: snapshot/restore (with defaults for older payloads), REST calls, file export/import.
 
-**Utilities / shared**
-- `rng.js` — `mulberry32(seed)` PRNG and `GameRng`, a wrapper whose state is saved with the game.
-- `game_state.js` — `GameState`: `snapshot`/`shipInstanceSnapshot`/`restore` with legacy defaults; REST calls; JSON export/import.
+**utilities / shared**
+- `rng.js` — `GameRng` (mulberry32), `fromSeed`, `next`.
 
-**Docs**
-- `README.md` — player-facing intro and early-concept status.
-- `CLAUDE.md` — contributor and agent guidance: commands, architecture, invariants.
-- `docs/rewind-readiness.md` — how rewind works and the rules for keeping new state compatible with it.
-- `docs/repo-analysis-prompt.md` — the process that regenerates this file.
+**audio assets**
+- `audio/music/menu.mp3`, `menu2.ogg` — menu tracks.
+- `audio/music/yard.ogg`, `yard2.ogg` — salvage-yard tracks.
+- `audio/music/port.ogg`, `port2.mp3` — Port Carrow tracks.
+- `audio/music/flight.mp3`, `flight2.mp3` — in-flight tracks.
+- `audio/music/background_space_track.ogg`, `rain_and_thunder.ogg` — not referenced in source (kept for later).
+
+**docs**
+- `README.md` — player-facing intro and status.
+- `CLAUDE.md` — architecture and conventions for agents.
+- `CREDITS.md` — music titles, authors, licences, sources.
+- `docs/rewind-readiness.md` — how rewind works and the rules new state must follow.
+- `docs/repo-analysis-prompt.md` — the process that produces this file.
 - `docs/repo-summary.md` — this file.
 
-**Tests** (`tests/`, Playwright; one line per suite)
-- `tests/helpers.js` — shared `test` fixture (tour/tips pre-dismissed), `startNewGame`, `bringCommsOnline`, `atPort`.
-- `tests/atmosphere.spec.js` — CO2 vent equilibrium at large ticks.
-- `tests/checkpoints.spec.js` — `db.js` checkpoint tree (thinning, restore, branches) and the Timeline UI.
-- `tests/comms.spec.js` — sector generation, plane views, range-gated visibility.
-- `tests/dashboard.spec.js` — grouped fixed-height cards, collapse/expand, layout stability.
-- `tests/db.spec.js` — `db.js` unit tests run directly against SQLite (round-trips, ordering, migrations).
-- `tests/fabrication.spec.js` — supplies, parts boxes, compost lifecycle, fabrication jobs, persistence.
-- `tests/food-and-machine-boxes.spec.js` — meals and rationing, machine boxes, swap, resale and flooding.
-- `tests/logistics.spec.js` — yard start, drones, two-way run planning, room aboard, restock, strip, dock, thrusters, flight, persistence.
-- `tests/notifications.spec.js` — what gets listed, grouping, pill UI, persistence, related tips.
-- `tests/persistence.spec.js` — autosave timer and message.
-- `tests/repair.spec.js` — repair state, queue ordering, staged repairs, crew gating.
-- `tests/rng.spec.js` — seeded determinism and saved RNG state.
-- `tests/saves.spec.js` — named slots: create, list, load, delete.
-- `tests/sound.spec.js` — sound triggers via `sound.log`, channels, Sounds panel.
-- `tests/systems.spec.js` — power budget, market/water maker, water and black water (residue, spills, rationing), fatigue, idle crew.
-- `tests/tour.spec.js` — header location, guided tour, tips holding the clock.
-- `tests/_manual_capacity_modal_check.spec.js` — ship capacity modal opens and closes without console errors.
+**tests** (Playwright, `tests/`)
+- `tests/helpers.js` — shared `test` fixture (save cleanup; tour/tips/stories/title card switched off), `startNewGame`, `bringCommsOnline`, `atPort`.
+- `tests/*.spec.js` — suites: atmosphere, checkpoints, comms, dashboard, db, fabrication, food-and-machine-boxes, logistics, music, notifications, persistence, qol, repair, rng, saves, sound, systems, tour, `_manual_capacity_modal_check`.
 
 ---
 
 ### 4. Data Model / Schema
-- **Static reference** (read-only JSON fetched at startup, not checkpointed): module specs, ship classes, crew template, story text.
-- **Live state** (`StarshipGame` instance properties):
-  - `systems` (o2, co2, power, fuel, freshWater, blackWater, food, transceiver, waterMaker, thrusters, ionDrive);
-  - `repairQueue`, `crewManifest`, `cargo.boxes`;
-  - `market`, `moduleResale`, `commsLocations`;
-  - `berth`, `flight`, `drones`, `droneDocks`, `portHold`;
-  - `notifications.list`, `rng` state, `gameTime`, `credits`.
-- **Save payload**: `{ world, shipInstances }` (`GameState.snapshot` and `shipInstanceSnapshot`), written in one PUT and one DB transaction.
-- **SQLite tables** (`db.js`):
-  - `saves` (`head_checkpoint_id`);
-  - ship-scoped, keyed `(save_id, ship_id, …)`: `ships`, `ship_atmosphere`, `ship_modules`, `ship_battery`, `ship_fuel`, `ship_water` (incl. residue/spill columns), `ship_food`, `repair_tasks` (`kind`, `recipe_key`), `storage_boxes` (`contents` JSON), `ship_cargo_items` (legacy loose items), `ship_logistics`, `drones` (`plan`, `plan_out`, cargo as JSON), `port_hold` (`entry` JSON);
-  - save-scoped, keyed `(save_id, id)`: `crew_members`, `comms_locations`, `market_listings`, `notifications`, `market_resale`;
-  - `save_checkpoints` (`parent_id` tree, full JSON `payload`, `kind` ∈ `start|hourly|save|branch-end`);
-  - `meta` (`schema_version`).
-- **Relationships**:
-  - a save has one ship (`'player-ship-1'`), whose modules, tasks, boxes, drones and hold all hang off `(save_id, ship_id)`;
-  - checkpoints form a tree per save, with `saves.head_checkpoint_id` pointing at the current one;
-  - repair tasks reference units by key: a system key, `box:<boxId>` or `drone:<droneId>`.
+
+- `saves` — one row per named slot: world fields (`game_time`, `credits`, `game_speed`, `crew_count`, environment flags, `comms_seed`, `rng_state`, `head_checkpoint_id`).
+- Ship-scoped, keyed `(save_id, ship_id, …)`: `ships`, `ship_atmosphere`, `ship_modules` (incl. `installed`), `ship_battery`, `ship_fuel`, `ship_water` (black water, residue, spill, exposure), `ship_food`, `ship_cargo_items`, `storage_boxes` (box kind, fill, compost, stored module, `contents` JSON), `repair_tasks` (`kind`, `recipe_key`, `target_pct`), `ship_logistics` (berth, flight, `flight_fuel_l`), `drones` (state, plan/plan_out JSON, `base`, `charge_from_battery`), `port_hold`.
+- Save-scoped, keyed `(save_id, id)`: `crew_members`, `comms_locations`, `market_listings`, `market_resale`, `notifications`.
+- `save_checkpoints` — tree per save (`parent_id`), `kind` ∈ `start`/`hourly`/`save`/`branch-end`, full JSON `payload`.
+- `meta` — `schema_version`.
+- Client payload: `{ world, shipInstances }` from `GameState.snapshot` / `shipInstanceSnapshot`.
+- Static JSON (`data/*.json`) is read-only reference data, never written or checkpointed.
 
 ---
 
 ### 5. API / Interface Surface
-- `GET /api/saves`: list saves (`db.listSaves`).
-- `POST /api/saves` with `{ name }`: create a save. Returns 201; 400 if the name is missing, 409 if it's a duplicate.
-- `GET /api/saves/:id`: returns `{ world, shipInstances }`, or 404.
-- `PUT /api/saves/:id` with `{ world, shipInstances }`: `db.saveSave` in one transaction. Returns 400 or 500 on error.
-- `DELETE /api/saves/:id`: delete the save and all its rows.
-- `GET /api/saves/:id/checkpoints`: list the checkpoint tree.
-- `POST /api/saves/:id/checkpoints` with `{ kind, world, shipInstances }`: `db.addCheckpoint`. `kind` must be one of `CHECKPOINT_KINDS`.
-- `POST /api/saves/:id/checkpoints/:checkpointId/restore` with `{ current }`: `db.restoreCheckpoint` stores the live state as `branch-end` and returns the checkpoint's payload.
-- `OPTIONS` (any path): 204. Any other path is a static file, with `/` serving `index.html`.
+
+- `GET /api/saves` → list `{ id, name, createdAt, updatedAt, day, credits }`.
+- `POST /api/saves` `{ name }` → 201 `{ id }`; 400 missing name; 409 duplicate.
+- `GET /api/saves/:id` → `{ world, shipInstances }`; 404.
+- `PUT /api/saves/:id` `{ world, shipInstances }` → `{ ok: true }`; 500 on failure.
+- `DELETE /api/saves/:id` → `{ ok: true }`.
+- `GET /api/saves/:id/checkpoints` → `{ headId, checkpoints[] }` (no payloads).
+- `POST /api/saves/:id/checkpoints` `{ kind, world, shipInstances }` → 201 `{ id }`; 400/404/500.
+- `POST /api/saves/:id/checkpoints/:cpId/restore` `{ current }` → restored payload; 404/500.
+- Static: any other path under the repo root; `Range: bytes=a-b` → 206, start past end → 416, start after end → ignored (200).
 - `db.js` exports: `initDb`, `listSaves`, `createSave`, `deleteSave`, `getSave`, `saveSave`, `addCheckpoint`, `listCheckpoints`, `restoreCheckpoint`, `CHECKPOINT_KINDS`.
-- Test seam: `window.game` (`StarshipGame`) and `window.sound` (`SoundManager`).
+- Browser globals: `window.game` (StarshipGame), `window.sound` (SoundManager, with `.music`); used by tests.
+- Env: `PORT`, `GAME_DB_PATH`, `TEST_PORT` (tests), `CI`.
 
 ---
 
 ### 6. Control Flow
-- **Startup**: `main.js` fetches the four reference JSON files and shows the launch screen.
-- **New Game**: name prompt → seed screen (`CommsNav.rollSeed`) → `startNewGame()`:
-  - pure defaults, `commsNav.generate(seed)`, starter boxes, `logistics.reset()`;
-  - `start` checkpoint, intro, then the tour auto-starts for first-time players.
-- **Load**: `#load-screen` → `GameState.loadServer` → `restore` (legacy defaults, residue re-split) → `timeline.onGameLoaded()`.
-- **Tick** (`_startTimer`, every real second, unless paused or a tour card holds time):
-  - `gameTime += gameSpeed`;
-  - `systemUpdate.update(gameSpeed)`, in order: power budget → O2 → CO2 → transceiver → food (meals from `gameTime`) → water/black water/water maker → power and fuel (dock charging) → crew health → repair decay → work queue → fabrication → logistics (flight, drone legs, deliveries) → market restock → statuses → game-over check;
-  - then `updateDisplay()` (full re-render, then `notifications.check()`), `tour.checkTips()` and `timeline.maybeCheckpoint()`.
-- **Player actions**: delegated click handlers (`data-fab-action`, `data-logi-action`, button ids) call domain methods, which enforce their own `*Blocker()` rules, then redraw.
-- **Trade**: `Logistics.tradeMode()` decides `direct` (berthed at the port) or `drone` (at the yard):
-  - in drone mode, a purchase becomes a `portHold` order;
-  - a drone's `plan` (inbound) and `planOut` (outbound) are loaded at `launch`/`_reachPort`;
-  - sales are paid on arrival at the port, and goods are delivered aboard on return.
-- **Save**: manual save, or autosave every real 5 minutes → `GameState.saveServer` → `PUT /api/saves/:id` (plus a `save` checkpoint for a manual save).
-- **Rewind**: Timeline → `POST …/restore` → `restore` → `game.afterRewind()` (paused on the pause menu).
-- **Observers**: `notifications.check()` after each redraw; `SoundManager._poll()` every 400 ms, diffing snapshots.
+
+- **Startup**: `index.html` loads scripts in order → `DOMContentLoaded` creates `StarshipGame` (fetches `data/*.json`) → `SoundManager` creates itself and its `MusicPlayer`. Title card waits for a click/key; that gesture creates the `AudioContext`.
+- **Tick** (`_startTimer`, every real second unless paused / tour holding / story open): `gameTime += gameSpeed` → `SystemUpdate.update(gameSpeed)` → `updateDisplay()` (full DOM redraw, ends with `notifications.check()`) → `slowIfWanted` → `tour.checkTips()` → `timeline.maybeCheckpoint()`.
+- **SystemUpdate.update(dt)**: power budget → O2 → CO2 → transceiver → food (meals at fixed hours) → water → power/fuel → crew health → repair decay → work queue → fabrication → logistics (flight, drones) → comms/market restock → statuses → game-over check.
+- **Save**: `GameState.saveServer` → `PUT /api/saves/:id` → `db.saveSave` (one transaction). Autosave every 5 real minutes. Checkpoints posted separately.
+- **Load**: `GET /api/saves/:id` → `GameState.restore` (defaults for missing fields) → timers restart.
+- **Rewind**: Timeline → `POST …/restore` with current state → server stores it as `branch-end`, returns the checkpoint payload, moves head → `game.afterRewind()` (paused).
+- **Observers**: `sound.js` polls every 400 ms (`_poll`: hum, chimes; `music.update()` picks mood, crossfades, retries refused playback, sets tension); `notifications.js` diffs on each redraw.
 
 ---
 
 ### 7. Dependencies
-- External: `@playwright/test` (dev only). Runtime uses only Node built-ins (`http`, `fs`, `path`, `node:sqlite`) and browser APIs (Web Audio, `localStorage`, `fetch`, SVG).
-- Frameworks: none (no bundler, no client framework).
-- Internal:
-  - load order `rng` → `game_state` → `system_update` → `repair_manager` → `fabrication` → `logistics` → `crew_manager` → `comms_nav` → `tour` → `timeline` → `notifications` → `anchor` → `main` → `sound`;
-  - `StarshipGame` constructs every domain class;
-  - domain classes read and write each other through `this.game`. Examples: `Fabrication` calls `logistics.tradeMode`, `CommsNav` calls `logistics.orderBlocker`, `RepairManager` calls `fabrication`/`logistics` for unit keys, `SystemUpdate` calls them all.
+
+- External: `@playwright/test` (dev only). No runtime npm dependencies.
+- Platform: Node `http`, `fs`, `path`, `node:sqlite`; browser Web Audio API, `fetch`, `localStorage`.
+- Internal: `StarshipGame` constructs every domain class with itself (`new X(this)`); domains read/write each other's state through `game`. `SystemUpdate` calls `CrewManager`, `RepairManager`, `Fabrication`, `Logistics`, `CommsNav`. `GameState` reads/writes all domains. `SoundManager` → `MusicPlayer`; both only read `game`.
 
 ---
 
 ### 8. Important Notes
-- **No encapsulation**: all live state is plain properties on `StarshipGame`, mutated directly by several classes. Grep for every reader before changing a field's shape.
-- **Rewind invariants** (`docs/rewind-readiness.md`):
-  - all state goes through `GameState` snapshot/restore;
-  - `restore` must accept older payloads;
-  - gameplay rolls use `game.rng.next()`, never `Math.random()`;
-  - time-based events (meals, restock) are derived from `gameTime` rather than stored counters.
-- **Large `dt`**: ticks can be up to 1000 game-seconds. Per-tick maths must clamp to equilibrium, loop through discrete events (meals, drone legs), or use an energy-over-tick budget (power).
-- **Migrations are append-only**: a server applies them once, at startup. A long-running server (including one reused by Playwright through `reuseExistingServer`) keeps its old schema and can mask migration bugs.
-- **Load order is load-bearing**: classes reference earlier globals by bare name. `sound.js` is deliberately loaded last and nothing calls into it.
-- **Unit keys**: a work-queue task may lack a `systemKey` (fabricate/strip jobs) or use a `box:` or `drone:` key. Code iterating `repairQueue` must allow for all of these.
-- **Observer pairing**: a new sound trigger should get a matching notification and vice versa, since both diff similar state.
-- **Legacy**: `data/ship_instances.json` is never read. `ship_cargo_items` (loose cargo items from before boxes) is still written and read, but `GameState._applyCargo` packs such items into boxes. `world_save` is created by the first migration and dropped by a later one.
-- **Security**: the server is plain HTTP, has no rate limiting, and echoes the exception message in the save-failure JSON response. It's intended for local use.
+
+- Script order in `index.html` is load-bearing: bare global class names, no modules. `music.js` must load before `sound.js`.
+- No encapsulation: all state is plain properties on `game`; any field may have several readers/writers across files.
+- Large `dt` (up to 10000× speed) means per-tick logic must clamp rather than overshoot.
+- Rewind rules: all state through `GameState`; `restore` must accept old payloads; gameplay randomness only via `game.rng` (`docs/rewind-readiness.md`).
+- Migrations run once per process at startup; a long-running server can mask a schema change during tests.
+- Server listens on all interfaces, plain HTTP, permissive CORS, no auth or rate limiting — local use only.
+- Preferences (sound levels, tour/tips seen, dashboard layout, title card off) live in `localStorage`, not saves.
+- Dead files: `data/ship_instances.json`; two unused music tracks.

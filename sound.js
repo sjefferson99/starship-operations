@@ -1,5 +1,7 @@
-// Sound effects, synthesised with the Web Audio API — there are no audio
-// files. The tone is deliberately calm: soft clicks, a low hum, gentle chimes.
+// Sound effects, synthesised with the Web Audio API — the effects use no
+// audio files. The tone is deliberately calm: soft clicks, a low hum, gentle
+// chimes. Background music (recorded tracks plus a synthesised tension drone)
+// is MusicPlayer's job (music.js); this owns it, and its slider and credits.
 //
 // SoundManager is an observer, not a participant. It never touches game
 // state and the game never calls it: UI sounds come from one delegated
@@ -18,7 +20,7 @@ class SoundManager {
         this.ctx  = null;   // created lazily on the first user gesture
 
         // ── Mix ─────────────────────────────────────────────────────────────
-        // Four channels plus a master, each a 0–1 slider in the Sounds panel.
+        // Five channels plus a master, each a 0–1 slider in the Sounds panel.
         // A channel at its default slider position plays at BASE loudness (a
         // multiplier on each recipe's own level); the top of the slider is
         // 1 / DEFAULT_LEVEL times that, so there is always headroom above the
@@ -28,13 +30,15 @@ class SoundManager {
             { key: 'effect', label: 'Effects',     hint: 'Comms, vents, repairs, purchases',       test: 'comms'   },
             { key: 'alert',  label: 'Alerts',      hint: 'Warning and critical chimes',            test: 'warning' },
             { key: 'hum',    label: 'Systems hum', hint: 'Generator and running equipment',        test: null      },
+            { key: 'music',  label: 'Music',       hint: 'Background music for each place',        test: null      },
         ];
         // BASE and MASTER_MAX are the mix Stephen settled on by ear (2026-11-17),
         // re-centred so that every slider's default position reproduces it.
-        this.BASE          = { ui: 1.6, effect: 2.8, alert: 3.6, hum: 0.5 };
+        // Music joined later (2026-12-04); its BASE is a first guess, to tune by ear.
+        this.BASE          = { ui: 1.6, effect: 2.8, alert: 3.6, hum: 0.5, music: 0.3 };
         this.DEFAULT_LEVEL = 0.4;   // slider position that gives BASE — so the maximum is 2.5× the default
         this.MASTER_MAX    = 2.0;   // master gain at the top of its slider (default 50% = unity)
-        this.DEFAULTS      = { enabled: true, master: 0.5, ui: 0.4, effect: 0.4, alert: 0.4, hum: 0.4 };
+        this.DEFAULTS      = { enabled: true, master: 0.5, ui: 0.4, effect: 0.4, alert: 0.4, hum: 0.4, music: 0.4 };
         this.UI_SOUNDS     = ['click', 'close', 'switchOn', 'switchOff'];
         this.ALERT_SOUNDS  = ['warning', 'critical'];
 
@@ -63,6 +67,7 @@ class SoundManager {
         this._lastChimeAt = 0;
         this._humPreviewUntil = 0;
 
+        this.music = new MusicPlayer(this);
         this._bindPanel();
 
         const unlock = () => this._ensureContext();
@@ -124,6 +129,7 @@ class SoundManager {
         this._saveSettings();
         if (this.master) this.master.gain.setTargetAtTime(this._masterGain(), this.ctx.currentTime, 0.03);
         this._applyHum(0.08);
+        this.music.update();
         this._renderPanel();
     }
 
@@ -152,7 +158,7 @@ class SoundManager {
                 </div>
                 <input type="range" class="sound-slider" id="sound-level-${ch.key}" min="0" max="100" step="1" aria-label="${ch.label} volume">
                 <span class="sound-row-value" id="sound-value-${ch.key}"></span>
-                ${ch.key === 'master' ? '<span class="sound-test-spacer"></span>'
+                ${ch.key === 'master' || ch.key === 'music' ? '<span class="sound-test-spacer"></span>'
                                       : `<button class="sound-test-btn" data-channel="${ch.key}" title="Play a sample">Test</button>`}
             </div>`).join('');
 
@@ -167,6 +173,11 @@ class SoundManager {
         rowsEl.querySelectorAll('.sound-test-btn').forEach(btn =>
             btn.addEventListener('click', () => this.testChannel(btn.dataset.channel))
         );
+        const creditsEl = document.getElementById('sound-music-credits');
+        if (creditsEl) {
+            creditsEl.innerHTML = '<span class="sound-credits-title">Music</span> ' + this.music.CREDITS
+                .map(c => `<span class="sound-credit">${c.use}: <em>${c.title}</em>${c.artist ? ' by ' + c.artist : ''}</span>`).join(' · ');
+        }
         this._renderPanel();
     }
 
@@ -228,6 +239,7 @@ class SoundManager {
             this.master.connect(limiter).connect(this.ctx.destination);
 
             this._buildHum();
+            this.music.attach(this.ctx, this.master);
         } catch { this.ctx = null; }
     }
 
@@ -477,6 +489,7 @@ class SoundManager {
     _poll() {
         const g = this.game;
         this._applyHum();
+        this.music.update();
 
         if (!g.gameActive) {
             // The game just ended on its own (not a quit to menu) — crew all dead.

@@ -26,15 +26,47 @@ const MIME_TYPES = {
     '.json': 'application/json',
     '.svg':  'image/svg+xml',
     '.ico':  'image/x-icon',
+    '.mp3':  'audio/mpeg',
+    '.ogg':  'audio/ogg',
+    '.wav':  'audio/wav',
 };
 
-function serveStatic(res, filePath) {
+// Streams a file. Honours a single-range `Range: bytes=a-b` header (206), which
+// browsers use to stream, seek and loop <audio> (music.js) rather than
+// downloading a whole track first.
+function serveStatic(req, res, filePath) {
     const ext         = path.extname(filePath).toLowerCase();
     const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-    fs.readFile(filePath, (err, data) => {
-        if (err) { res.writeHead(404); res.end('Not found'); return; }
-        res.writeHead(200, { 'Content-Type': contentType });
-        res.end(data);
+    fs.stat(filePath, (err, stat) => {
+        if (err || !stat.isFile()) { res.writeHead(404); res.end('Not found'); return; }
+        const size  = stat.size;
+        const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+        let start = 0, end = size - 1, status = 200;
+        const headers = { 'Content-Type': contentType, 'Accept-Ranges': 'bytes' };
+        if (range && (range[1] || range[2])) {
+            const first = range[1] === '' ? null : Number(range[1]);
+            const last  = range[2] === '' ? null : Number(range[2]);
+            // A first byte after the last is an invalid range: ignored (RFC 9110), so the whole file.
+            if (first === null || last === null || first <= last) {
+                if (first === null) {                    // bytes=-N: the last N bytes
+                    start = Math.max(0, size - last);
+                } else {
+                    start = first;
+                    if (last !== null) end = Math.min(last, size - 1);
+                }
+                if (start >= size || (first === null && last === 0)) {
+                    res.writeHead(416, { 'Content-Range': `bytes */${size}` }); res.end(); return;
+                }
+                status = 206;
+                headers['Content-Range'] = `bytes ${start}-${end}/${size}`;
+            }
+        }
+        headers['Content-Length'] = size === 0 ? 0 : end - start + 1;
+        res.writeHead(status, headers);
+        if (size === 0 || req.method === 'HEAD') { res.end(); return; }
+        fs.createReadStream(filePath, { start, end })
+            .on('error', () => res.destroy())
+            .pipe(res);
     });
 }
 
@@ -194,7 +226,7 @@ const server = http.createServer((req, res) => {
         res.writeHead(403); res.end('Forbidden'); return;
     }
 
-    serveStatic(res, filePath);
+    serveStatic(req, res, filePath);
 });
 
 server.listen(PORT, () => {

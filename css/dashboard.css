@@ -1294,6 +1294,9 @@
 .sound-test-btn:hover { transform: none; }
 .sound-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 6px; }
 .sound-footer-note { font-size: 0.7rem; color: #546e7a; font-style: italic; }
+.sound-credits { font-size: 0.66rem; color: #546e7a; line-height: 1.5; padding-top: 8px; margin-top: 6px; border-top: 1px solid rgba(144, 202, 249, 0.12); }
+.sound-credits-title { color: #78909c; font-weight: 600; }
+.sound-credit em { color: #90a4ae; }
 @media (max-width: 700px) {
     .sound-row { grid-template-columns: 1fr 44px 58px; }
     .sound-row-label { grid-column: 1 / -1; }

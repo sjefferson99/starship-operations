@@ -135,9 +135,38 @@ class StarshipGame {
         this.timeline       = new Timeline(this);
         this.notifications  = new Notifications(this);
         this._bindEvents();
+        this._initTitleCard();
         this._loadShipDatabases();
         this.setBackground('space');
         this.updateDisplay();
+    }
+
+    // The title card covers the main menu on first load until a click or key
+    // press — the gesture browsers require before any sound, so the menu opens
+    // with its music (sound.js unlocks audio on that same gesture). Playwright
+    // specs set starshipOps.titleCardOff so it never covers what they click.
+    // Browser shortcuts (anything with Ctrl/Alt/Cmd, function keys) pass
+    // straight through, and keys browsers don't count as that gesture
+    // (Escape, Tab, lone modifiers) are ignored rather than dismissing a card
+    // that would leave the menu silent.
+    _initTitleCard() {
+        const card = document.getElementById('title-card');
+        if (!card) return;
+        if (localStorage.getItem('starshipOps.titleCardOff') === '1') { card.remove(); return; }
+        const IGNORED = ['Escape', 'Tab', 'Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'NumLock', 'ScrollLock', 'ContextMenu'];
+        const dismiss = e => {
+            if (e.type === 'keydown') {
+                if (e.ctrlKey || e.altKey || e.metaKey || /^F\d{1,2}$/.test(e.key) || IGNORED.includes(e.key)) return;
+                e.preventDefault(); // Space or Enter would otherwise act on the menu underneath
+            }
+            document.removeEventListener('keydown', dismiss, true);
+            card.removeEventListener('click', dismiss);
+            card.classList.add('title-card-leaving');
+            setTimeout(() => card.remove(), 900);
+        };
+        card.addEventListener('click', dismiss);
+        document.addEventListener('keydown', dismiss, true);
+        card.focus();
     }
 
     // ── Background theme ────────────────────────────────────────────────────
@@ -939,6 +968,7 @@ class StarshipGame {
         this.gamePaused = !this.gamePaused;
         // Pausing or resuming, the clock may have moved since the last save.
         this._savedWhilePaused = false;
+        this._pauseEpoch = (this._pauseEpoch ?? 0) + 1;
         if (this.gamePaused) Overlay.show(this.pauseMenu); else Overlay.hide(this.pauseMenu);
     }
 
@@ -948,9 +978,10 @@ class StarshipGame {
 
     // Saves the game, then marks the moment on the timeline (timeline.js).
     async _saveWithCheckpoint(kind) {
+        const pause = this._pauseMark();
         try {
             await GameState.saveServer(this);
-            if (this.gamePaused) this._savedWhilePaused = true;
+            if (this._stillPausedSince(pause)) this._savedWhilePaused = true;
             this._showSaveStatus('Saved');
         } catch (e) {
             this._showSaveStatus('Save failed — is server.js running?', true);
@@ -981,10 +1012,23 @@ class StarshipGame {
         this._showSaveStatus('Went back on the timeline');
     }
 
+    // A save only counts as "saved while paused" (nothing to lose by quitting)
+    // if the game was already paused when it started and has stayed paused —
+    // a save begun while running (New Game's, an autosave) that lands after
+    // the player pauses holds the state from before the pause.
+    _pauseMark() {
+        return this.gamePaused ? (this._pauseEpoch ?? 0) : null;
+    }
+
+    _stillPausedSince(mark) {
+        return mark !== null && this.gamePaused && (this._pauseEpoch ?? 0) === mark;
+    }
+
     async _autosave() {
+        const pause = this._pauseMark();
         try {
             await GameState.saveServer(this);
-            if (this.gamePaused) this._savedWhilePaused = true;
+            if (this._stillPausedSince(pause)) this._savedWhilePaused = true;
             this._showSaveStatus('Autosaved');
         } catch (e) {
             this._showSaveStatus('Autosave failed — is server.js running?', true);
