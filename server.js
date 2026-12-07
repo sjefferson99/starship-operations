@@ -44,17 +44,22 @@ function serveStatic(req, res, filePath) {
         let start = 0, end = size - 1, status = 200;
         const headers = { 'Content-Type': contentType, 'Accept-Ranges': 'bytes' };
         if (range && (range[1] || range[2])) {
-            if (range[1] === '') {                       // bytes=-N: the last N bytes
-                start = Math.max(0, size - Number(range[2]));
-            } else {
-                start = Number(range[1]);
-                if (range[2]) end = Math.min(Number(range[2]), size - 1);
+            const first = range[1] === '' ? null : Number(range[1]);
+            const last  = range[2] === '' ? null : Number(range[2]);
+            // A first byte after the last is an invalid range: ignored (RFC 9110), so the whole file.
+            if (first === null || last === null || first <= last) {
+                if (first === null) {                    // bytes=-N: the last N bytes
+                    start = Math.max(0, size - last);
+                } else {
+                    start = first;
+                    if (last !== null) end = Math.min(last, size - 1);
+                }
+                if (start >= size || (first === null && last === 0)) {
+                    res.writeHead(416, { 'Content-Range': `bytes */${size}` }); res.end(); return;
+                }
+                status = 206;
+                headers['Content-Range'] = `bytes ${start}-${end}/${size}`;
             }
-            if (start > end || start >= size) {
-                res.writeHead(416, { 'Content-Range': `bytes */${size}` }); res.end(); return;
-            }
-            status = 206;
-            headers['Content-Range'] = `bytes ${start}-${end}/${size}`;
         }
         headers['Content-Length'] = size === 0 ? 0 : end - start + 1;
         res.writeHead(status, headers);

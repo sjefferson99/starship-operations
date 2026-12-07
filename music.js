@@ -66,6 +66,7 @@ class MusicPlayer {
         this.current = null; // src of the track being played (null = silent)
         this.startedAt = 0;  // Date.now() when the current track was chosen
         this.place = null;   // { mood, track } last played outside the menu
+        this.last  = null;   // { mood, track } last played at all (for coming back from silence)
         this.tension = 0;
     }
 
@@ -112,10 +113,12 @@ class MusicPlayer {
         return list[i];
     }
 
-    // The track for arriving in a mood: the one already playing there if we
-    // are only back from the menu, otherwise the next in turn (so each visit
-    // to the menu itself plays the other menu track).
+    // The track for arriving in a mood: the one that was playing there if the
+    // music was only switched off and on (the slider, or sounds off) or we are
+    // only back from the menu; otherwise the next in turn (so each visit to the
+    // menu itself plays the other menu track).
     _trackFor(mood) {
+        if (this.playingMood === null && this.last?.mood === mood) return this.last.track;
         if (mood !== 'menu' && this.place?.mood === mood) return this.place.track;
         return this._nextTrack(mood);
     }
@@ -126,6 +129,7 @@ class MusicPlayer {
         this.playingMood = mood;
         this.current     = track ? track.src : null;
         this.startedAt   = Date.now();
+        if (track) this.last = { mood, track };
         if (track && mood !== 'menu') this.place = { mood, track };
     }
 
@@ -144,8 +148,19 @@ class MusicPlayer {
         const deck = this._deck(track);
         clearTimeout(deck.pauseTimer);
         deck.pauseTimer = null;
-        deck.el.play().catch(() => { /* not allowed yet, or no file — stay silent */ });
+        this._play(deck);
         this._setDeckLevel(track.src, this.FADE_S / 3);
+    }
+
+    // play() is refused until the page has had a click or key press that
+    // counts as one (and on some browsers for a new element made outside one),
+    // so update() keeps asking while the current track stands paused.
+    _play(deck) {
+        if (deck.starting) return;
+        deck.starting = true;
+        deck.el.play()
+            .catch(() => { /* not allowed yet, or no file — asked again on the next poll */ })
+            .finally(() => { deck.starting = false; });
     }
 
     _fadeOut(src) {
@@ -179,7 +194,9 @@ class MusicPlayer {
         } else if (want && this.TRACKS[want].length > 1 && Date.now() - this.startedAt >= this.ROTATE_MS) {
             this._switchTo(want, this._nextTrack(want));
         } else if (want) {
-            this._setDeckLevel(this.current, 1.5); // follow the tension duck
+            const deck = this.decks[this.current];
+            if (deck && deck.el.paused) this._play(deck); // refused earlier: try again
+            this._setDeckLevel(this.current, 1.5);        // follow the tension duck
         }
         this._applyTension(want ? this.tension : 0);
     }

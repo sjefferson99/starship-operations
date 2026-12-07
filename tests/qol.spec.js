@@ -53,6 +53,21 @@ test.describe('main menu', () => {
         await expect(page.locator('#quit-confirm')).toBeHidden();
     });
 
+    test('a save begun before pausing that lands after it does not count as saved while paused', async ({ page }) => {
+        await startNewGame(page);
+        // A slow save, started while the game runs (as New Game's and autosaves are).
+        await page.evaluate(() => {
+            const real = GameState.saveServer;
+            GameState.saveServer = async g => { await new Promise(r => setTimeout(r, 300)); return real(g); };
+            window.__save = window.game._autosave();
+        });
+        await page.keyboard.press('Escape');
+        await page.evaluate(() => window.__save);
+        expect(await page.evaluate(() => window.game._savedWhilePaused)).toBe(false);
+        await page.click('#main-menu-btn');
+        await expect(page.locator('#quit-confirm')).toBeVisible();
+    });
+
     test('the launch screen has no Quit Game button', async ({ page }) => {
         await page.goto('/');
         await expect(page.locator('#new-game-btn')).toBeVisible();
